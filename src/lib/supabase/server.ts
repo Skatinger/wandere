@@ -1,14 +1,15 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
-import type { Database } from "./types";
 
 /**
  * Server-side Supabase client for use in Server Components, Route Handlers,
  * and Server Actions. Cookies are managed via Next's cookies() helper.
+ *
+ * See lib/supabase/client.ts for why no <Database> generic is passed.
  */
 export async function createClient() {
   const cookieStore = await cookies();
-  return createServerClient<Database>(
+  return createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
