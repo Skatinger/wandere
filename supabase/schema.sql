@@ -58,10 +58,18 @@ alter table routes
   add column if not exists is_favorite boolean not null default false,
   add column if not exists done_at     timestamptz;
 
+-- Search/filter metadata for route discovery.
+alter table routes
+  add column if not exists best_months smallint[] not null default '{}',
+  add column if not exists difficulty  text,
+  add column if not exists tags        text[] not null default '{}';
+
 create index if not exists routes_favorite_idx on routes (owner_id, is_favorite)
   where is_favorite;
 create index if not exists routes_done_idx     on routes (owner_id, done_at)
   where done_at is not null;
+create index if not exists routes_best_months_gin_idx on routes using gin (best_months);
+create index if not exists routes_tags_gin_idx        on routes using gin (tags);
 
 create table if not exists tags (
   id   uuid primary key default gen_random_uuid(),
@@ -83,6 +91,28 @@ create table if not exists share_links (
 );
 
 create index if not exists share_links_token_idx on share_links (token);
+
+create table if not exists events (
+  id           uuid primary key default gen_random_uuid(),
+  route_id     uuid not null references routes(id) on delete cascade,
+  organizer_id uuid not null references auth.users(id) on delete cascade,
+  event_date   date not null,
+  note         text not null default '',
+  created_at   timestamptz not null default now()
+);
+
+create index if not exists events_route_idx     on events (route_id);
+create index if not exists events_date_idx      on events (event_date);
+create index if not exists events_organizer_idx on events (organizer_id);
+
+create table if not exists event_participants (
+  event_id    uuid not null references events(id) on delete cascade,
+  user_id     uuid not null references auth.users(id) on delete cascade,
+  created_at  timestamptz not null default now(),
+  primary key (event_id, user_id)
+);
+
+create index if not exists event_participants_user_idx on event_participants (user_id);
 
 -- =============================================================
 -- updated_at trigger
@@ -109,6 +139,8 @@ alter table routes       enable row level security;
 alter table tags         enable row level security;
 alter table route_tags   enable row level security;
 alter table share_links  enable row level security;
+alter table events       enable row level security;
+alter table event_participants enable row level security;
 
 -- Drop-and-recreate so re-running this script picks up policy changes.
 drop policy if exists routes_select_own       on routes;
@@ -174,3 +206,34 @@ create policy share_links_owner on share_links
       where r.id = route_id and r.owner_id = auth.uid()
     )
   );
+
+drop policy if exists events_select_authenticated on events;
+drop policy if exists events_insert_own on events;
+drop policy if exists events_update_own on events;
+drop policy if exists events_delete_own on events;
+
+create policy events_select_authenticated on events
+  for select using (auth.uid() is not null);
+
+create policy events_insert_own on events
+  for insert with check (organizer_id = auth.uid());
+
+create policy events_update_own on events
+  for update using (organizer_id = auth.uid())
+              with check (organizer_id = auth.uid());
+
+create policy events_delete_own on events
+  for delete using (organizer_id = auth.uid());
+
+drop policy if exists event_participants_select_authenticated on event_participants;
+drop policy if exists event_participants_insert_self on event_participants;
+drop policy if exists event_participants_delete_self on event_participants;
+
+create policy event_participants_select_authenticated on event_participants
+  for select using (auth.uid() is not null);
+
+create policy event_participants_insert_self on event_participants
+  for insert with check (user_id = auth.uid());
+
+create policy event_participants_delete_self on event_participants
+  for delete using (user_id = auth.uid());

@@ -13,6 +13,9 @@ export default function HomePage() {
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [doneStatus, setDoneStatus] = useState<DoneStatus>("any");
+  const [bestMonth, setBestMonth] = useState<number | null>(null);
+  const [difficulty, setDifficulty] = useState("");
+  const [tagsText, setTagsText] = useState("");
 
   const [routes, setRoutes] = useState<RouteRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -24,13 +27,25 @@ export default function HomePage() {
 
   useEffect(() => {
     setError(null);
-    listMyRoutes({ query: debouncedQuery, favoritesOnly, doneStatus })
+    listMyRoutes({
+      query: debouncedQuery,
+      favoritesOnly,
+      doneStatus,
+      bestMonth,
+      difficulty,
+      tags: parseTags(tagsText),
+    })
       .then(setRoutes)
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
-  }, [debouncedQuery, favoritesOnly, doneStatus]);
+  }, [debouncedQuery, favoritesOnly, doneStatus, bestMonth, difficulty, tagsText]);
 
   const filtersActive =
-    debouncedQuery.length > 0 || favoritesOnly || doneStatus !== "any";
+    debouncedQuery.length > 0 ||
+    favoritesOnly ||
+    doneStatus !== "any" ||
+    bestMonth != null ||
+    difficulty.trim().length > 0 ||
+    parseTags(tagsText).length > 0;
 
   return (
     <main className="mx-auto max-w-4xl p-4">
@@ -86,6 +101,41 @@ export default function HomePage() {
             ))}
           </div>
         </div>
+        <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
+          <label className="text-gray-600">
+            Bester Monat
+            <select
+              value={bestMonth ?? ""}
+              onChange={(e) => setBestMonth(e.target.value ? Number(e.target.value) : null)}
+              className="mt-1 w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm"
+            >
+              <option value="">Alle Monate</option>
+              {MONTH_LABELS.map((label, idx) => (
+                <option key={label} value={idx + 1}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-gray-600">
+            Schwierigkeit
+            <input
+              value={difficulty}
+              onChange={(e) => setDifficulty(e.target.value)}
+              placeholder="z. B. T3, mittel…"
+              className="mt-1 w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm"
+            />
+          </label>
+          <label className="text-gray-600">
+            Tags
+            <input
+              value={tagsText}
+              onChange={(e) => setTagsText(e.target.value)}
+              placeholder="panorama, grat…"
+              className="mt-1 w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm"
+            />
+          </label>
+        </div>
       </div>
 
       {error && (
@@ -125,4 +175,20 @@ export default function HomePage() {
       )}
     </main>
   );
+}
+
+const MONTH_LABELS = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
+
+function parseTags(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const p of raw.split(/[;,|]/g)) {
+    const t = p.trim().replace(/\s+/g, " ");
+    if (!t) continue;
+    const k = t.toLocaleLowerCase("de-CH");
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(t);
+  }
+  return out;
 }

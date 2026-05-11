@@ -77,6 +77,12 @@ export interface ParsedRoute {
   createdAt: string | null;
   /** Raw swisstopo:tour_type value (0 = hiking, others not yet mapped). */
   tourType: string | null;
+  /** Recommended months (1-12), parsed from metadata/extension hints when available. */
+  bestSeasonMonths: number[];
+  /** Difficulty label (e.g. T2, easy, medium), parsed from metadata/extension hints. */
+  difficulty: string | null;
+  /** Route tags/keywords parsed from metadata and extensions. */
+  tags: string[];
   waypoints: Waypoint[];
   trackPoints: TrackPoint[];
   /** Aggregated stats from swisstopo:waypoint_stage_before extensions. */
@@ -115,6 +121,94 @@ function swisstopoEls(parent: Element, localName: string): Element[] {
   return Array.from(list as ArrayLike<Element>);
 }
 
+function parseTagList(raw: string): string[] {
+  if (!raw.trim()) return [];
+  const seen = new Set<string>();
+  const tags: string[] = [];
+  for (const part of raw.split(/[;,|]/g)) {
+    const t = part.trim().replace(/\s+/g, " ");
+    if (!t) continue;
+    const key = t.toLocaleLowerCase("de-CH");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    tags.push(t);
+  }
+  return tags;
+}
+
+function parseMonths(raw: string): number[] {
+  if (!raw.trim()) return [];
+  const text = raw
+    .toLocaleLowerCase("de-CH")
+    .replace(/\./g, "")
+    .replace(/\bto\b/g, "-")
+    .replace(/\bbis\b/g, "-")
+    .replace(/\s+/g, " ");
+  const monthMap: Record<string, number> = {
+    jan: 1,
+    january: 1,
+    januar: 1,
+    feb: 2,
+    february: 2,
+    februar: 2,
+    mar: 3,
+    march: 3,
+    maerz: 3,
+    märz: 3,
+    apr: 4,
+    april: 4,
+    may: 5,
+    mai: 5,
+    jun: 6,
+    june: 6,
+    juni: 6,
+    jul: 7,
+    july: 7,
+    juli: 7,
+    aug: 8,
+    august: 8,
+    sep: 9,
+    sept: 9,
+    september: 9,
+    oct: 10,
+    okt: 10,
+    october: 10,
+    oktober: 10,
+    nov: 11,
+    november: 11,
+    dec: 12,
+    dez: 12,
+    december: 12,
+    dezember: 12,
+  };
+
+  const months = new Set<number>();
+  for (const token of text.split(/[^a-z0-9äöüß-]+/g)) {
+    if (!token) continue;
+    if (monthMap[token] != null) {
+      months.add(monthMap[token]);
+      continue;
+    }
+    const rangeMatch = token.match(/^(\d{1,2})-(\d{1,2})$/);
+    if (rangeMatch) {
+      const from = Number(rangeMatch[1]);
+      const to = Number(rangeMatch[2]);
+      if (from >= 1 && from <= 12 && to >= 1 && to <= 12) {
+        if (from <= to) {
+          for (let m = from; m <= to; m++) months.add(m);
+        } else {
+          for (let m = from; m <= 12; m++) months.add(m);
+          for (let m = 1; m <= to; m++) months.add(m);
+        }
+      }
+      continue;
+    }
+    const n = Number(token);
+    if (Number.isInteger(n) && n >= 1 && n <= 12) months.add(n);
+  }
+  return Array.from(months).sort((a, b) => a - b);
+}
+
 /* ---------- Parser ----------------------------------------------------- */
 
 /** Parse a GPX XML string into a ParsedRoute. Browser-only convenience. */
@@ -144,11 +238,54 @@ export function parseGpxDocument(doc: XMLDocument | Document): ParsedRoute {
     : null;
 
   let tourType: string | null = null;
+  let bestSeasonMonths: number[] = [];
+  let difficulty: string | null = null;
+  const tags = new Set<string>();
   if (metadata) {
     const ext = metadata.getElementsByTagName("extensions")[0];
     if (ext) {
       const tt = swisstopoEl(ext, "tour_type");
       tourType = tt ? text(tt) : null;
+
+      // Support both namespaced swisstopo fields and generic extension names.
+      const extensionEls = Array.from(ext.getElementsByTagName("*") as ArrayLike<Element>);
+      for (const el of extensionEls) {
+        const local = (el.localName || el.tagName || "").toLocaleLowerCase("de-CH");
+        const value = text(el);
+        if (!value) continue;
+
+        if (
+          [
+            "difficulty",
+            "tour_difficulty",
+            "schwierigkeit",
+            "level",
+          ].includes(local) &&
+          !difficulty
+        ) {
+          difficulty = value;
+        }
+
+        if (
+          [
+            "season",
+            "best_season",
+            "bestseason",
+            "recommended_months",
+            "months",
+            "tour_months",
+          ].includes(local)
+        ) {
+          bestSeasonMonths = parseMonths(value);
+        }
+
+        if (["tags", "tag", "keywords", "tour_tags"].includes(local)) {
+          for (const tag of parseTagList(value)) tags.add(tag);
+        }
+      }
+    }
+    for (const tag of parseTagList(text(metadata.getElementsByTagName("keywords")[0]))) {
+      tags.add(tag);
     }
   }
 
@@ -216,6 +353,9 @@ export function parseGpxDocument(doc: XMLDocument | Document): ParsedRoute {
     description,
     createdAt,
     tourType,
+    bestSeasonMonths,
+    difficulty,
+    tags: Array.from(tags),
     waypoints,
     trackPoints,
     stats,

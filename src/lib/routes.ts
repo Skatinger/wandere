@@ -11,7 +11,32 @@ import type { RouteRow, Visibility } from "./supabase/types";
  */
 
 const ROUTE_FIELDS =
-  "id, owner_id, title, description, report, tour_type, hiked_on, source_filename, distance_m, duration_s, ascent_m, descent_m, bbox_min_lon, bbox_min_lat, bbox_max_lon, bbox_max_lat, visibility, gpx_raw, geojson, is_favorite, done_at, created_at, updated_at";
+  "id, owner_id, title, description, report, tour_type, best_months, difficulty, tags, hiked_on, source_filename, distance_m, duration_s, ascent_m, descent_m, bbox_min_lon, bbox_min_lat, bbox_max_lon, bbox_max_lat, visibility, gpx_raw, geojson, is_favorite, done_at, created_at, updated_at";
+
+function normalizeMonths(months: number[] | null | undefined): number[] {
+  if (!months) return [];
+  const s = new Set<number>();
+  for (const m of months) {
+    if (!Number.isInteger(m) || m < 1 || m > 12) continue;
+    s.add(m);
+  }
+  return Array.from(s).sort((a, b) => a - b);
+}
+
+function normalizeTags(tags: string[] | null | undefined): string[] {
+  if (!tags) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of tags) {
+    const t = raw.trim().replace(/\s+/g, " ");
+    if (!t) continue;
+    const key = t.toLocaleLowerCase("de-CH");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(t);
+  }
+  return out;
+}
 
 export interface SaveRouteInput {
   parsed: ParsedRoute;
@@ -67,6 +92,9 @@ export async function saveRoute({
     description: parsed.description || "",
     report: "",
     tour_type: parsed.tourType,
+    best_months: normalizeMonths(parsed.bestSeasonMonths),
+    difficulty: parsed.difficulty,
+    tags: normalizeTags(parsed.tags),
     hiked_on: null,
     source_filename: filename,
     distance_m: parsed.stats.distanceM || null,
@@ -113,6 +141,9 @@ export interface ListMyOpts {
   query?: string;
   favoritesOnly?: boolean;
   doneStatus?: "any" | "open" | "done";
+  bestMonth?: number | null;
+  difficulty?: string;
+  tags?: string[];
 }
 
 export async function listMyRoutes(
@@ -136,6 +167,9 @@ export async function listMyRoutes(
   if (o.favoritesOnly) q = q.eq("is_favorite", true);
   if (o.doneStatus === "open") q = q.is("done_at", null);
   if (o.doneStatus === "done") q = q.not("done_at", "is", null);
+  if (o.bestMonth != null) q = q.contains("best_months", [o.bestMonth]);
+  if (o.difficulty?.trim()) q = q.ilike("difficulty", `%${o.difficulty.trim()}%`);
+  if (o.tags && o.tags.length > 0) q = q.overlaps("tags", normalizeTags(o.tags));
 
   const orClause = buildSearchOr(o.query ?? "");
   if (orClause) q = q.or(orClause);
@@ -156,6 +190,7 @@ export async function listMyRoutes(
 export async function listPublicRoutes(
   query?: string,
   scope: "public_only" | "mine_only" = "public_only",
+  filters: Pick<ListMyOpts, "bestMonth" | "difficulty" | "tags"> = {},
 ): Promise<RouteRow[]> {
   const supabase = createClient();
 
@@ -176,6 +211,9 @@ export async function listPublicRoutes(
 
   const orClause = buildSearchOr(query ?? "");
   if (orClause) q = q.or(orClause);
+  if (filters.bestMonth != null) q = q.contains("best_months", [filters.bestMonth]);
+  if (filters.difficulty?.trim()) q = q.ilike("difficulty", `%${filters.difficulty.trim()}%`);
+  if (filters.tags && filters.tags.length > 0) q = q.overlaps("tags", normalizeTags(filters.tags));
 
   const { data, error } = await q;
   if (error) throw error;
@@ -202,6 +240,9 @@ export async function updateRoute(
       | "description"
       | "report"
       | "visibility"
+      | "best_months"
+      | "difficulty"
+      | "tags"
       | "hiked_on"
       | "is_favorite"
       | "done_at"
@@ -209,9 +250,16 @@ export async function updateRoute(
   >,
 ): Promise<RouteRow> {
   const supabase = createClient();
+  const normalizedPatch = { ...patch };
+  if ("best_months" in normalizedPatch) {
+    normalizedPatch.best_months = normalizeMonths(normalizedPatch.best_months);
+  }
+  if ("tags" in normalizedPatch) {
+    normalizedPatch.tags = normalizeTags(normalizedPatch.tags);
+  }
   const { data, error } = await supabase
     .from("routes")
-    .update(patch)
+    .update(normalizedPatch)
     .eq("id", id)
     .select(ROUTE_FIELDS)
     .single();

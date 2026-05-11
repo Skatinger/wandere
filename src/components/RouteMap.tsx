@@ -161,5 +161,5 @@ export default function RouteMap({ route }: Props) {
     else map.once("load", apply);
   }, [route]);
 
-  return <div ref={containerRef} className="h-full w-full" />;
+  return <div ref={containerRef} className="h-full w-full max-w-full" />;
 }

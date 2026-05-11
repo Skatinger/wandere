@@ -38,6 +38,12 @@ async function main() {
   console.log("Description:  ", route.description || "(empty)");
   console.log("Created:      ", route.createdAt);
   console.log("Tour type:    ", route.tourType);
+  console.log("Difficulty:   ", route.difficulty ?? "(none)");
+  console.log(
+    "Best months:  ",
+    route.bestSeasonMonths.length ? route.bestSeasonMonths.join(", ") : "(none)",
+  );
+  console.log("Tags:         ", route.tags.length ? route.tags.join(", ") : "(none)");
   console.log("Distance:     ", formatDistance(route.stats.distanceM), `(${route.stats.distanceM.toFixed(2)} m)`);
   console.log("Duration:     ", formatDuration(route.stats.durationS), `(${route.stats.durationS.toFixed(0)} s)`);
   console.log("Ascent:       ", `${route.stats.ascentM.toFixed(1)} m`);
