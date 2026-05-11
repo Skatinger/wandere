@@ -12,6 +12,10 @@ export interface EventWithDetails extends EventRow {
   is_organizer: boolean;
 }
 
+export interface EventDetail extends EventWithDetails {
+  participants: EventParticipantRow[];
+}
+
 export async function listEvents(): Promise<EventWithDetails[]> {
   const supabase = createClient();
   const {
@@ -62,6 +66,43 @@ export async function listEvents(): Promise<EventWithDetails[]> {
       is_organizer: event.organizer_id === user.id,
     };
   });
+}
+
+export async function getEventById(id: string): Promise<EventDetail | null> {
+  const supabase = createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return null;
+
+  const { data: event, error: eventErr } = await supabase
+    .from("events")
+    .select(EVENT_FIELDS)
+    .eq("id", id)
+    .maybeSingle();
+  if (eventErr) throw eventErr;
+  if (!event) return null;
+
+  const [{ data: participants, error: partErr }, { data: route, error: routeErr }] =
+    await Promise.all([
+      supabase
+        .from("event_participants")
+        .select("event_id, user_id, created_at")
+        .eq("event_id", id),
+      supabase.from("routes").select("id, title").eq("id", event.route_id).maybeSingle(),
+    ]);
+  if (partErr) throw partErr;
+  if (routeErr) throw routeErr;
+
+  const parts = (participants ?? []) as EventParticipantRow[];
+  return {
+    ...(event as EventRow),
+    route_title: (route as Pick<RouteRow, "id" | "title"> | null)?.title ?? "Route nicht sichtbar",
+    participant_count: parts.length,
+    is_joined: parts.some((p) => p.user_id === user.id),
+    is_organizer: (event as EventRow).organizer_id === user.id,
+    participants: parts,
+  };
 }
 
 export async function createEvent(input: {

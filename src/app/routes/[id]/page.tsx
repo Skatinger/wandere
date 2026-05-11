@@ -447,12 +447,18 @@ export default function RouteDetailPage() {
           >
             Löschen
           </button>
-          <Link
-            href={`/events?routeId=${row.id}`}
-            className="rounded-md bg-terrain-700 px-3 py-2 text-center text-sm font-medium text-white hover:bg-terrain-900 sm:col-span-2"
-          >
-            Event erstellen
-          </Link>
+          {row.visibility === "public" ? (
+            <Link
+              href={`/events?routeId=${row.id}`}
+              className="rounded-md bg-terrain-700 px-3 py-2 text-center text-sm font-medium text-white hover:bg-terrain-900 sm:col-span-2"
+            >
+              Event erstellen
+            </Link>
+          ) : (
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 sm:col-span-2">
+              Events sind nur für öffentliche Routen möglich.
+            </p>
+          )}
         </section>
 
         <section className="rounded-lg bg-white p-3 shadow-sm">

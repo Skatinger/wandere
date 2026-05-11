@@ -14,7 +14,25 @@ interface Props {
 export default function GpxUpload({ onParsed }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragActive, setDragActive] = useState(false);
+  const [pasteBusy, setPasteBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handleXml = useCallback(
+    (xml: string, sourceFilename: string) => {
+      const trimmed = xml.trim();
+      if (!trimmed) {
+        setError("Zwischenablage ist leer.");
+        return;
+      }
+      if (!trimmed.includes("<gpx")) {
+        setError("Zwischenablage enthält keine GPX-Daten.");
+        return;
+      }
+      const route = parseGpx(trimmed);
+      onParsed(route, sourceFilename, trimmed);
+    },
+    [onParsed],
+  );
 
   const handleFile = useCallback(
     async (file: File) => {
@@ -25,15 +43,36 @@ export default function GpxUpload({ onParsed }: Props) {
       }
       try {
         const xml = await file.text();
-        const route = parseGpx(xml);
-        onParsed(route, file.name, xml);
+        handleXml(xml, file.name);
       } catch (err) {
         console.error(err);
         setError(err instanceof Error ? err.message : "Konnte GPX nicht parsen.");
       }
     },
-    [onParsed],
+    [handleXml],
   );
+
+  const handlePasteFromClipboard = useCallback(async () => {
+    setError(null);
+    setPasteBusy(true);
+    try {
+      if (!("clipboard" in navigator) || typeof navigator.clipboard.readText !== "function") {
+        setError("Zwischenablage wird auf diesem Gerät/Browser nicht unterstützt.");
+        return;
+      }
+      const xml = await navigator.clipboard.readText();
+      handleXml(xml, "clipboard.gpx");
+    } catch (err) {
+      console.error(err);
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Konnte Zwischenablage nicht lesen. Erlaube Zugriff und versuche es erneut.",
+      );
+    } finally {
+      setPasteBusy(false);
+    }
+  }, [handleXml]);
 
   return (
     <div
@@ -74,6 +113,14 @@ export default function GpxUpload({ onParsed }: Props) {
       <p className="mt-1 text-xs text-gray-500">
         Aus der Swisstopo-App: Route → Teilen → Wandere
       </p>
+      <button
+        type="button"
+        onClick={() => void handlePasteFromClipboard()}
+        disabled={pasteBusy}
+        className="mt-3 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:border-terrain-500 hover:text-terrain-700 disabled:opacity-60"
+      >
+        {pasteBusy ? "Lese Zwischenablage…" : "Aus Zwischenablage einfügen"}
+      </button>
       {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
     </div>
   );

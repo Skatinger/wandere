@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { createEvent, listEvents, setEventParticipation, type EventWithDetails } from "@/lib/events";
 import { listMyRoutes } from "@/lib/routes";
 import type { RouteRow } from "@/lib/supabase/types";
@@ -29,14 +30,21 @@ function EventsPageInner() {
 
   useEffect(() => {
     listMyRoutes()
-      .then((r) => setRoutes(r))
+      .then((r) => setRoutes(r.filter((route) => route.visibility === "public")))
       .catch((e) => setError(formatAppError(e)));
   }, []);
 
   useEffect(() => {
     if (!routeIdParam) return;
-    setRouteId(routeIdParam);
-  }, [routeIdParam]);
+    const isPublicRoute = routes.some((r) => r.id === routeIdParam);
+    if (isPublicRoute) {
+      setRouteId(routeIdParam);
+      return;
+    }
+    if (routes.length > 0) {
+      setError("Events sind nur für öffentliche Routen möglich.");
+    }
+  }, [routeIdParam, routes]);
 
   const loadEvents = async () => {
     setEventsLoading(true);
@@ -101,6 +109,11 @@ function EventsPageInner() {
 
       <section className="mb-4 rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
         <h2 className="text-sm font-semibold text-terrain-900">Neues Event erstellen</h2>
+        {routes.length === 0 && (
+          <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+            Du hast noch keine öffentliche Route. Stelle zuerst eine Route auf „öffentlich“.
+          </p>
+        )}
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="text-xs text-gray-600">
             Route
@@ -109,7 +122,7 @@ function EventsPageInner() {
               onChange={(e) => setRouteId(e.target.value)}
               className="mt-1 w-full rounded-md border border-gray-300 bg-white p-2 text-sm"
             >
-              {routes.length === 0 && <option value="">Keine Route verfügbar</option>}
+              {routes.length === 0 && <option value="">Keine öffentliche Route verfügbar</option>}
               {routes.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.title}
@@ -187,6 +200,14 @@ function EventsPageInner() {
               >
                 {event.is_joined ? "Abmelden" : "Anmelden"}
               </button>
+              <div className="mt-2">
+                <Link
+                  href={`/events/${event.id}`}
+                  className="text-sm font-medium text-terrain-700 hover:underline"
+                >
+                  Event öffnen
+                </Link>
+              </div>
             </li>
           ))}
         </ul>

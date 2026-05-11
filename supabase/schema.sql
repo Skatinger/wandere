@@ -216,11 +216,27 @@ create policy events_select_authenticated on events
   for select using (auth.uid() is not null);
 
 create policy events_insert_own on events
-  for insert with check (organizer_id = auth.uid());
+  for insert with check (
+    organizer_id = auth.uid()
+    and exists (
+      select 1 from routes r
+      where r.id = route_id
+        and r.owner_id = auth.uid()
+        and r.visibility = 'public'
+    )
+  );
 
 create policy events_update_own on events
   for update using (organizer_id = auth.uid())
-              with check (organizer_id = auth.uid());
+              with check (
+                organizer_id = auth.uid()
+                and exists (
+                  select 1 from routes r
+                  where r.id = route_id
+                    and r.owner_id = auth.uid()
+                    and r.visibility = 'public'
+                )
+              );
 
 create policy events_delete_own on events
   for delete using (organizer_id = auth.uid());
