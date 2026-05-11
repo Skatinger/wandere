@@ -1,0 +1,21 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* MapLibre's CSS — imported here so it's bundled once globally */
+@import "maplibre-gl/dist/maplibre-gl.css";
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: #fafaf7;
+  color: #1a1a1a;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Tweak the default MapLibre attribution so it stays readable on Swisstopo tiles */
+.maplibregl-ctrl-attrib {
+  font-size: 11px;
+}
