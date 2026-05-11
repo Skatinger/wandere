@@ -25,6 +25,8 @@ export default function RouteDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [savingField, setSavingField] = useState<string | null>(null);
+  const [origin, setOrigin] = useState("");
+  const [swisstopoQrDataUrl, setSwisstopoQrDataUrl] = useState("");
 
   // Local editable mirrors so we don't hammer the DB on every keystroke.
   const [title, setTitle] = useState("");
@@ -52,7 +54,50 @@ export default function RouteDetailPage() {
     };
   }, [id]);
 
+  useEffect(() => {
+    setOrigin(window.location.origin);
+  }, []);
+
   const mapRoute = useMemo(() => (row ? routeRowToMap(row) : null), [row]);
+  const publicGpxUrl = useMemo(
+    () => (origin ? `${origin}/api/routes/${id}/gpx` : ""),
+    [origin, id],
+  );
+  const swisstopoUrl = useMemo(
+    () =>
+      publicGpxUrl
+        ? `https://swisstopo.app/u/${toBase64Url(publicGpxUrl)}`
+        : "",
+    [publicGpxUrl],
+  );
+  const canShareToSwisstopo = row?.visibility === "public";
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!swisstopoUrl || !canShareToSwisstopo) {
+      setSwisstopoQrDataUrl("");
+      return;
+    }
+
+    import("qrcode")
+      .then(({ toDataURL }) =>
+        toDataURL(swisstopoUrl, {
+          width: 192,
+          margin: 1,
+          errorCorrectionLevel: "M",
+        }),
+      )
+      .then((dataUrl) => {
+        if (!cancelled) setSwisstopoQrDataUrl(dataUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setSwisstopoQrDataUrl("");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [swisstopoUrl, canShareToSwisstopo]);
 
   const persist = async (
     field: "title" | "description" | "report",
@@ -291,6 +336,51 @@ export default function RouteDetailPage() {
             Löschen
           </button>
         </section>
+
+        <section className="rounded-lg bg-white p-3 shadow-sm">
+          <h3 className="text-sm font-medium text-terrain-900">swisstopo</h3>
+          {!canShareToSwisstopo ? (
+            <p className="mt-1 text-xs text-gray-600">
+              Für swisstopo-Links muss die Sichtbarkeit auf „öffentlich“ stehen.
+            </p>
+          ) : (
+            <>
+              <a
+                href={swisstopoUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 block rounded-md bg-terrain-700 px-3 py-2 text-center text-sm font-medium text-white hover:bg-terrain-800 md:hidden"
+              >
+                in swisstopo öffnen
+              </a>
+              <div className="mt-2 hidden items-center gap-3 md:flex">
+                {swisstopoQrDataUrl ? (
+                  <img
+                    src={swisstopoQrDataUrl}
+                    alt="QR-Code für swisstopo"
+                    className="h-24 w-24 rounded border border-gray-200"
+                  />
+                ) : (
+                  <div className="flex h-24 w-24 items-center justify-center rounded border border-gray-200 text-xs text-gray-500">
+                    QR wird erstellt…
+                  </div>
+                )}
+                <div className="text-xs text-gray-600">
+                  QR-Code mit der swisstopo-App scannen oder{" "}
+                  <a
+                    href={swisstopoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-terrain-700 hover:underline"
+                  >
+                    Link öffnen
+                  </a>
+                  .
+                </div>
+              </div>
+            </>
+          )}
+        </section>
       </aside>
 
       <div className="relative h-[60vh] lg:h-full">
@@ -298,6 +388,13 @@ export default function RouteDetailPage() {
       </div>
     </main>
   );
+}
+
+function toBase64Url(value: string): string {
+  const bytes = new TextEncoder().encode(value);
+  let binary = "";
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
 function Stat({ label, value }: { label: string; value: string }) {

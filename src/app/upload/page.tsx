@@ -1,7 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import GpxUpload from "@/components/GpxUpload";
 import { saveRoute } from "@/lib/routes";
@@ -9,6 +9,7 @@ import {
   formatDistance,
   formatDuration,
   formatElevation,
+  parseGpx,
   type ParsedRoute,
 } from "@/lib/gpx";
 
@@ -21,10 +22,63 @@ interface Pending {
 }
 
 export default function UploadPage() {
+  return (
+    <Suspense fallback={<main className="p-4 text-sm text-gray-500">Lade…</main>}>
+      <UploadPageInner />
+    </Suspense>
+  );
+}
+
+function UploadPageInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const shareStatus = searchParams.get("share");
+    if (shareStatus !== "ok") {
+      if (shareStatus === "missing-file") {
+        setError("Keine GPX-Datei aus Teilen empfangen.");
+      } else if (shareStatus === "failed") {
+        setError("Geteilte Datei konnte nicht importiert werden.");
+      }
+      return;
+    }
+
+    let cancelled = false;
+    const loadSharedRoute = async () => {
+      try {
+        const cache = await caches.open("wandere-share-target-v1");
+        const response = await cache.match("/__shared_gpx__");
+        if (!response) {
+          if (!cancelled) setError("Geteilte GPX-Datei nicht gefunden.");
+          return;
+        }
+
+        await cache.delete("/__shared_gpx__");
+        const rawXml = await response.text();
+        const filename = response.headers.get("X-Shared-Filename") || "shared.gpx";
+        const parsed = parseGpx(rawXml);
+        if (!cancelled) setPending({ parsed, filename, rawXml });
+
+        const params = new URLSearchParams(searchParams.toString());
+        params.delete("share");
+        const nextQuery = params.toString();
+        router.replace(nextQuery ? `/upload?${nextQuery}` : "/upload");
+      } catch (e) {
+        if (!cancelled) {
+          setError(e instanceof Error ? e.message : "Geteilte GPX konnte nicht gelesen werden.");
+        }
+      }
+    };
+
+    void loadSharedRoute();
+    return () => {
+      cancelled = true;
+    };
+  }, [router, searchParams]);
 
   const handleSave = async () => {
     if (!pending) return;
@@ -49,7 +103,7 @@ export default function UploadPage() {
         <header>
           <h1 className="text-xl font-semibold text-terrain-900">GPX hochladen</h1>
           <p className="text-xs text-gray-600">
-            Aus der Swisstopo-App: Route → Teilen → speichern als GPX.
+            Aus der Swisstopo-App: Route → Teilen → Wandere oder als GPX speichern.
           </p>
         </header>
 
