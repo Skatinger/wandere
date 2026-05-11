@@ -15,21 +15,23 @@ export default function GpxUpload({ onParsed }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [pasteBusy, setPasteBusy] = useState(false);
+  const [pasteText, setPasteText] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const handleXml = useCallback(
-    (xml: string, sourceFilename: string) => {
+    (xml: string, sourceFilename: string): boolean => {
       const trimmed = xml.trim();
       if (!trimmed) {
         setError("Zwischenablage ist leer.");
-        return;
+        return false;
       }
       if (!trimmed.includes("<gpx")) {
         setError("Zwischenablage enthält keine GPX-Daten.");
-        return;
+        return false;
       }
       const route = parseGpx(trimmed);
       onParsed(route, sourceFilename, trimmed);
+      return true;
     },
     [onParsed],
   );
@@ -60,8 +62,25 @@ export default function GpxUpload({ onParsed }: Props) {
         setError("Zwischenablage wird auf diesem Gerät/Browser nicht unterstützt.");
         return;
       }
-      const xml = await navigator.clipboard.readText();
-      handleXml(xml, "clipboard.gpx");
+      let xml = await navigator.clipboard.readText();
+      if (!xml && "read" in navigator.clipboard && typeof navigator.clipboard.read === "function") {
+        const items = await navigator.clipboard.read();
+        for (const item of items) {
+          const type = item.types.find((t) =>
+            ["text/plain", "text/xml", "application/xml", "application/gpx+xml"].includes(t),
+          );
+          if (!type) continue;
+          const blob = await item.getType(type);
+          xml = await blob.text();
+          if (xml) break;
+        }
+      }
+      const ok = handleXml(xml, "clipboard.gpx");
+      if (!ok) {
+        setError(
+          "Zwischenablage ist leer. Auf iPhone bitte unten in das Feld tippen, manuell einfügen und dann importieren.",
+        );
+      }
     } catch (err) {
       console.error(err);
       setError(
@@ -87,7 +106,11 @@ export default function GpxUpload({ onParsed }: Props) {
         const file = e.dataTransfer.files?.[0];
         if (file) handleFile(file);
       }}
-      onClick={() => inputRef.current?.click()}
+      onClick={(e) => {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest("[data-interactive='true']")) return;
+        inputRef.current?.click();
+      }}
       className={[
         "cursor-pointer rounded-lg border-2 border-dashed p-6 text-center transition-colors",
         dragActive
@@ -115,12 +138,35 @@ export default function GpxUpload({ onParsed }: Props) {
       </p>
       <button
         type="button"
+        data-interactive="true"
         onClick={() => void handlePasteFromClipboard()}
         disabled={pasteBusy}
         className="mt-3 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:border-terrain-500 hover:text-terrain-700 disabled:opacity-60"
       >
         {pasteBusy ? "Lese Zwischenablage…" : "Aus Zwischenablage einfügen"}
       </button>
+      <div data-interactive="true" className="mt-2 rounded-md border border-gray-200 bg-white p-2 text-left">
+        <p className="text-[11px] text-gray-500">
+          iPhone-Fallback: hier hineintippen, „Einfügen“, dann importieren.
+        </p>
+        <textarea
+          value={pasteText}
+          onChange={(e) => setPasteText(e.target.value)}
+          rows={3}
+          placeholder="<gpx ...>"
+          className="mt-1 w-full rounded border border-gray-300 p-2 text-xs focus:border-terrain-500 focus:outline-none"
+        />
+        <button
+          type="button"
+          onClick={() => {
+            setError(null);
+            if (handleXml(pasteText, "clipboard.gpx")) setPasteText("");
+          }}
+          className="mt-2 rounded-md border border-terrain-700 px-2 py-1 text-xs font-medium text-terrain-700 hover:bg-terrain-50"
+        >
+          Eingefügten Text importieren
+        </button>
+      </div>
       {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
     </div>
   );
